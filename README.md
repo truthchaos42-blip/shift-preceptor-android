@@ -1,5 +1,7 @@
 # Shift Preceptor Android
 
+[![Android CI](https://github.com/truthchaos42-blip/shift-preceptor-android/actions/workflows/ci.yml/badge.svg)](https://github.com/truthchaos42-blip/shift-preceptor-android/actions/workflows/ci.yml)
+
 Offline-first Android Jetpack Compose lab (`com.traos.shiftpreceptor`, `minSdk 26` / `targetSdk 37`) for clinical SBAR handoff coaching with deterministic PHI screening and strict rubric scoring.
 
 ## Key Components
