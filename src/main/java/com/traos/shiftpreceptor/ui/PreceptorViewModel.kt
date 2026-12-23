@@ -9,6 +9,8 @@ import com.traos.shiftpreceptor.data.ZeroPhiGuard
 import com.traos.shiftpreceptor.model.AttemptRecord
 import com.traos.shiftpreceptor.model.PreceptorUiState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,6 +21,7 @@ import kotlinx.coroutines.withContext
 class PreceptorViewModel : ViewModel() {
 
     private val scenarios = SyntheticScenarioCatalog.scenarios
+    private var rapidDrillJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         PreceptorUiState(
@@ -29,13 +32,62 @@ class PreceptorViewModel : ViewModel() {
     val uiState: StateFlow<PreceptorUiState> = _uiState.asStateFlow()
 
     fun selectScenario(scenarioId: String) {
+        rapidDrillJob?.cancel()
+        rapidDrillJob = null
         _uiState.update { state ->
             state.copy(
                 selectedScenarioId = scenarioId,
                 latestGrade = null,
                 errorMessage = null,
+                rapidDrillActive = false,
+                rapidDrillSecondsLeft = 60,
+                rapidDrillElapsedSec = null,
             )
         }
+    }
+
+    fun startRapidDrill(durationSec: Int = 60) {
+        rapidDrillJob?.cancel()
+        val safeDuration = durationSec.coerceAtLeast(1)
+        _uiState.update {
+            it.copy(
+                rapidDrillActive = true,
+                rapidDrillSecondsLeft = safeDuration,
+                rapidDrillElapsedSec = null,
+                errorMessage = null,
+            )
+        }
+        rapidDrillJob = viewModelScope.launch {
+            var remaining = safeDuration
+            while (remaining > 0) {
+                delay(1000L)
+                remaining -= 1
+                _uiState.update { it.copy(rapidDrillSecondsLeft = remaining) }
+            }
+            _uiState.update { it.copy(rapidDrillActive = false) }
+        }
+    }
+
+    fun stopRapidDrill() {
+        rapidDrillJob?.cancel()
+        rapidDrillJob = null
+        _uiState.update { it.copy(rapidDrillActive = false) }
+    }
+
+    fun appendDictatedText(spoken: String) {
+        val clean = spoken.trim()
+        if (clean.isEmpty()) return
+        val current = _uiState.value.traineeInput
+        val combined = when {
+            current.isBlank() -> clean
+            current.endsWith(" ") || current.endsWith("\n") -> "$current$clean"
+            else -> "$current $clean"
+        }
+        updateTraineeInput(combined)
+    }
+
+    fun onDictationError(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
     }
 
     fun updateTraineeInput(text: String) {
@@ -85,7 +137,19 @@ class PreceptorViewModel : ViewModel() {
             return
         }
 
-        _uiState.update { it.copy(isGrading = true, errorMessage = null) }
+        val wasRapidActive = snapshot.rapidDrillActive
+        val elapsedSec = if (wasRapidActive) (60 - snapshot.rapidDrillSecondsLeft).coerceIn(0, 60) else snapshot.rapidDrillElapsedSec
+        rapidDrillJob?.cancel()
+        rapidDrillJob = null
+
+        _uiState.update {
+            it.copy(
+                isGrading = true,
+                errorMessage = null,
+                rapidDrillActive = false,
+                rapidDrillElapsedSec = elapsedSec,
+            )
+        }
 
         viewModelScope.launch {
             try {

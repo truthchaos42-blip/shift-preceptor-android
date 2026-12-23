@@ -1,5 +1,11 @@
 package com.traos.shiftpreceptor.ui
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -20,10 +26,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -67,9 +75,27 @@ fun ShiftPreceptorScreen(
     onInsertTemplate: () -> Unit,
     onToggleStrictMode: () -> Unit,
     onSubmit: () -> Unit,
+    onStartRapidDrill: () -> Unit = {},
+    onStopRapidDrill: () -> Unit = {},
+    onDictatedText: (String) -> Unit = {},
+    onDictationError: (String) -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     val scenario = state.selectedScenario
+
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                onDictatedText(spoken)
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -202,8 +228,102 @@ fun ShiftPreceptorScreen(
                 }
             }
 
-            // 3. Trainee SBAR Composer + Zero-PHI Shield
+            // 3. Trainee SBAR Composer + Zero-PHI Shield + Rapid 60s Drill
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = state.rapidDrillActive,
+                        onClick = { if (state.rapidDrillActive) onStopRapidDrill() else onStartRapidDrill() },
+                        label = {
+                            val mins = state.rapidDrillSecondsLeft / 60
+                            val secs = state.rapidDrillSecondsLeft % 60
+                            val formatted = "%d:%02d".format(mins, secs)
+                            Text(if (state.rapidDrillActive) "Rapid Drill $formatted" else "Rapid 60s Drill")
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Timer,
+                                contentDescription = "Rapid handoff timer",
+                                modifier = Modifier.height(18.dp),
+                            )
+                        },
+                    )
+                    if (state.rapidDrillElapsedSec != null && !state.rapidDrillActive) {
+                        Surface(
+                            color = Color(0xFF0E3A2F),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                text = "Completed in ${state.rapidDrillElapsedSec}s",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF5CE1A5),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(
+                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                )
+                                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                                putExtra(
+                                    RecognizerIntent.EXTRA_PROMPT,
+                                    "Speak anonymized SBAR handoff (no patient names/MRN)",
+                                )
+                            }
+                            try {
+                                speechLauncher.launch(intent)
+                            } catch (_: ActivityNotFoundException) {
+                                onDictationError("Offline speech recognition is unavailable on this device.")
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = "Dictate SBAR",
+                            modifier = Modifier.height(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Dictate")
+                    }
+                }
+
+                AnimatedVisibility(visible = state.rapidDrillActive || state.rapidDrillSecondsLeft == 0) {
+                    val progress = (state.rapidDrillSecondsLeft / 60f).coerceIn(0f, 1f)
+                    val barColor = when {
+                        state.rapidDrillSecondsLeft == 0 -> MaterialTheme.colorScheme.error
+                        state.rapidDrillSecondsLeft < 15 -> Color(0xFFF59E0B)
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            color = barColor,
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                        )
+                        Text(
+                            text = if (state.rapidDrillSecondsLeft == 0) {
+                                "Time's up! Submit your anonymized SBAR now."
+                            } else {
+                                "Shift-change countdown: ${state.rapidDrillSecondsLeft}s remaining"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = barColor,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

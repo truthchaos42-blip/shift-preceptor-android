@@ -72,6 +72,9 @@ data class PreceptorUiState(
     val latestGrade: SbarRubricGrade? = null,
     val errorMessage: String? = null,
     val history: List<AttemptRecord> = emptyList(),
+    val rapidDrillActive: Boolean = false,
+    val rapidDrillSecondsLeft: Int = 60,
+    val rapidDrillElapsedSec: Int? = null,
 ) {
     val selectedScenario: ClinicalScenario?
         get() = scenarios.firstOrNull { it.id == selectedScenarioId } ?: scenarios.firstOrNull()

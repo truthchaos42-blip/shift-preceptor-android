@@ -30,6 +30,10 @@ class MainActivity : ComponentActivity() {
                     onInsertTemplate = vm::insertSbarTemplate,
                     onToggleStrictMode = vm::toggleStrictOnDeviceOnly,
                     onSubmit = vm::submitForGrading,
+                    onStartRapidDrill = { vm.startRapidDrill(60) },
+                    onStopRapidDrill = vm::stopRapidDrill,
+                    onDictatedText = vm::appendDictatedText,
+                    onDictationError = vm::onDictationError,
                 )
             }
         }
